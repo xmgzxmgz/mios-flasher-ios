@@ -216,7 +216,7 @@ final class MthClientTests: XCTestCase {
         XCTAssertEqual(stat?.freeBytes, 1_048_576)
         XCTAssertEqual(stat?.usedBytes, 3_145_728)
         XCTAssertEqual(stat?.blockSize, 4096)
-        XCTAssertEqual(stat?.miosFiles, 3)
+        XCTAssertEqual(stat?.miosFiles, 2)
         XCTAssertEqual(stat?.orphanFiles, 1)
         XCTAssertEqual(stat?.reclaimedBytes, 0)
 

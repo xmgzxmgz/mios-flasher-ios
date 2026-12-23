@@ -41,7 +41,9 @@ jobs:
 
   build:
     needs: sync
-    if: needs.sync.outputs.new_tag != ''
+    # 默认只同步代码并打 tag，不占用云端编译：本地跑 Scripts/build_local.sh --upload 出 IPA；
+    # 想恢复云端自动构建，在仓库 Settings → Variables 增加 AUTO_BUILD=true 即可。
+    if: needs.sync.outputs.new_tag != '' && vars.AUTO_BUILD == 'true'
     uses: ./.github/workflows/build-ipa.yml
     with:
       tag: ${{ needs.sync.outputs.new_tag }}

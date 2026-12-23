@@ -1,9 +1,8 @@
 name: Build unsigned IPA
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
+  # 默认不再随 push / tag 自动构建（省额度）：日常用本地 Scripts/build_local.sh 编译上传，
+  # 或在 Actions 页面手动触发本工作流；sync-upstream 仅在仓库变量 AUTO_BUILD=true 时调用。
   workflow_dispatch:
   workflow_call:
     inputs:

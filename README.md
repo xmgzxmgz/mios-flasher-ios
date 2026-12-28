@@ -129,7 +129,7 @@ bash Scripts/build_local.sh 1.6.4 --upload  # 指定版本号
 
 ### 4.2 云端（可选，默认不自动跑）
 
-`build-ipa.yml` 已改为仅 `workflow_dispatch` 手动触发（不再随 push / tag 自动跑）；需要时在 Actions 页 `Build unsigned IPA → Run workflow`。
+`build-ipa.yml` 不随 push 自动触发：由 `sync-upstream.yml` 在发现新上游版本并打 tag 后调用（仓库变量 `AUTO_BUILD=true` 时自动云端构建并把 IPA 挂到 Release）；也可在 Actions 页 `Build unsigned IPA → Run workflow` 手动触发（可填 tag，留空构建当前分支），或本地 `Scripts/build_local.sh --upload`。
 `sync-upstream.yml` 发现新版本时默认只提交 + 打 tag，**不自动构建**；想恢复云端自动构建，在仓库 Settings → Variables 增加 `AUTO_BUILD=true`。
 
 本地只验证协议层：
@@ -199,8 +199,8 @@ cd Packages/MiOSFlasherCore && swift test
 | `bmw_id8.ntm` | 950,664 B / `d0bfc31a…` | **961,528 B / `ba476951…`** |
 | `ktm_track_big.ntm` | 482,000 B / `de5bf4ad…` | **495,280 B / `422d723a…`** |
 | `原厂回滚包` | 3,995,664 B / `5e1ad2ce…` | 未变 |
-| 协议层（BLE / Encryption2 / OTA / MTH1 / NTM1 校验） | — | **零改动**：`jadx` 反编译 1.6.4 与 1.7.0 逐文件比对，`com/mios/flasher` 除 `MainActivity`（哈希常量 / 版本文案）外全部字节级一致 |
-| 上游新增 | — | 🚨 重要说明（强烈推荐导入全量版 MiOS 主题包 xiaomi_os.ntm）：由于仪表原厂系统固件分区（A7 NOR XIP）剩余空间不足，固件内置的默认 MiOS（米系）界面已无法再进行大规模视觉与动效扩展。本版已将最新升级的 「小米澎湃 OS · 光域」全量版主题包（xiaomi_os.ntm） 置顶内置于 miosflasher v1.7.0 主题管理第 1 位（写入独立的 /data… |
+| 协议层（BLE / Encryption2 / OTA / MTH1 / NTM1 校验） | — | **有改动，已人工移植**：`jadx` 反编译 1.6.4 与 1.7.0 比对，仅 `ThemeUploadClient` 变化——Flash 类 op 超时放宽（RPC 14s→20s、UDP 单次尝试 2.8s→4.0s）、槽位目录新增 `verified` 标志（记录偏移 3 的 bit0）、`SELECT` 应答超时后重开通道读目录核对目标槽位（`reconcileSelectedSlot`）、`COMMIT` 应答丢失后读目录确认已提交（`reconcileCommittedSlot`）、status=9 文案更新；iOS 侧 `MthClient` 同步实现上述逻辑并补 4 项单测，`SlotInfo` 增加 `verified`（界面显示「已校验」），切换结果标记 `reconciled` |
+| 上游新增 | — | 固件侧：AP 原厂 `0x91→0x94` 扩展读协议获取实时动力电池总压/电流、车把自定义快捷键独立短按/长按（默认长按开关 25 码限速）、NTM1 按键/能耗寄存器 `EXT 290..296`、内置兜底 UI 精简；APK 侧：全量版 `xiaomi_os.ntm` 新增 SU7 Ultra「赛道测速」弹射秒表并置顶内置、四栏功率/电压遥测卡片 |
 
 > 升级提醒：新版 `.ntm` 不会自动覆盖正在启用中的旧主题槽位，上传前先切回内置或删除旧槽位。
 

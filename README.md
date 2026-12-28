@@ -187,7 +187,7 @@ cd Packages/MiOSFlasherCore && swift test
 3. **换本地内置资源（可选）**：`unzip -p <apk> assets/xxx > App/Resources/xxx`，并更新 `AppModel.miosAsset` 的 `expectedSize` / `expectedSha256` 与界面版本文案。`App/Resources/*.bin|*.ntm` 已被 `.gitignore` 忽略，只留在本地，不要提交。
 4. **验证 + 云编译**：`swift test`（核心层）→ 推送 → 等 macos-15 Actions → `gh release upload` 更新资产。
 
-> **GitHub 自动同步**：`.github/workflows/sync-upstream.yml` 每 6 小时检查上游最新 Release；发现新版本时自动执行上面 1～3 步（jadx 反编译新旧 APK 比对协议层 → 提取并校验固件/主题（`Scripts/validate.py`，纯 Python，跑在 `ubuntu-latest`）→ 改写常量、单测、`Support/assets.sha256` 与 README → 提交并打 tag；若仓库变量 `AUTO_BUILD=true` 则再调用 `build-ipa.yml` 云端构建，否则由本地 `Scripts/build_local.sh --upload` 出 IPA）。若协议层类（`MainActivity` 以外）有改动，则自动提 Issue 并中止发布，等待人工移植。也可在 Actions 页手动触发 `workflow_dispatch`。
+> **GitHub 自动同步**：`.github/workflows/sync-upstream.yml` 每 6 小时检查上游最新 Release；发现新版本时自动执行上面 1～3 步（jadx 反编译新旧 APK 比对协议层 → 提取并校验固件/主题（`Scripts/validate.py`，纯 Python，跑在 `ubuntu-latest`）→ 改写常量、单测、`Support/assets.sha256` 与 README → 提交并打 tag；若仓库变量 `AUTO_BUILD=true` 则再调用 `build-ipa.yml` 云端构建，否则由本地 `Scripts/build_local.sh --upload` 出 IPA）。若协议层类（`MainActivity` 以外）有改动，则自动提 Issue 并中止发布，等待人工移植；移植完成后可在 Actions 页手动触发 `workflow_dispatch` 并勾选 `allow_protocol_change` 继续同步。当前仓库已设置 `AUTO_BUILD=true`，新版本同步打完 tag 后会自动云端编译并把 IPA 挂到 Release。
 
 ### v1.7.0 同步记录（2026-12-28）
 

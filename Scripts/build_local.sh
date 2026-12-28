@@ -52,15 +52,11 @@ else
 fi
 unzip -j -o "$tmpdir/miosflasher_${TAG}.apk" 'assets/*' -d App/Resources >/dev/null
 
-echo "==> 校验资源 SHA-256（与 .github/workflows/build-ipa.yml 中的清单一致）"
+echo "==> 校验资源 SHA-256（Support/assets.sha256）"
 python3 - <<'PY'
-import hashlib, io, re, sys
-s = io.open('.github/workflows/build-ipa.yml', encoding='utf-8').read()
-m = re.search(r"cat > /tmp/asset\.sha256 <<'SUMS'\n(.*?)\n\s*SUMS", s, flags=re.S)
-if not m:
-    sys.exit("workflow 中找不到资产哈希清单")
+import hashlib, io, sys
 ok = True
-for line in m.group(1).splitlines():
+for line in io.open('Support/assets.sha256', encoding='utf-8').read().splitlines():
     line = line.strip()
     if not line:
         continue

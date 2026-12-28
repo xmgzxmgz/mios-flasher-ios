@@ -170,25 +170,20 @@ rw("project.yml", patch_project)
 new_build = globals().get("NEW_BUILD", "?")
 
 
-# --- .github/workflows/build-ipa.yml --------------------------------------
-def patch_workflow(s):
-    s = s.replace(old_ver, new_ver)
-    m = re.search(r"^([ \t]*)cat > /tmp/asset\.sha256 <<'SUMS'\r?\n(.*?)\r?\n[ \t]*SUMS[ \t]*\r?\n", s, flags=re.S | re.M)
-    if not m:
-        sys.exit("workflow SUMS heredoc not found")
-    base = m.group(1)
-    line_indent = base
+# --- Support/assets.sha256 -------------------------------------------------
+# 资产哈希清单放在普通文件里（不再改写 workflow 文件）：GITHUB_TOKEN 无权修改
+# .github/workflows/*，否则自动同步的 git push 会被 GitHub 拒绝。
+def patch_assets_manifest(s):
     ordered = [FW, STOCK] + [n for n in sorted(new_stats) if n.endswith(".ntm")]
     lines = []
     for name in ordered:
         if name not in new_stats:
             continue
-        lines.append(f"{line_indent}{new_stats[name]['sha']}  App/Resources/{name}")
-    block = f"{base}cat > /tmp/asset.sha256 <<'SUMS'\n" + "\n".join(lines) + f"\n{base}SUMS\n"
-    return s[:m.start()] + block + s[m.end():]
+        lines.append(f"{new_stats[name]['sha']}  App/Resources/{name}")
+    return "\n".join(lines) + "\n"
 
 
-rw(".github/workflows/build-ipa.yml", patch_workflow)
+rw("Support/assets.sha256", patch_assets_manifest)
 
 
 # --- Tests -----------------------------------------------------------------

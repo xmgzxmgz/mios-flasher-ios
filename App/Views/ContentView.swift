@@ -652,7 +652,7 @@ struct ThemeCard: View {
                                 Text(slot.used ? slot.title : "(空槽位)")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(slot.used ? Palette.text : Palette.muted)
-                                Text(slot.used ? "\(slot.slug) · \(slot.size) B" : "未写入")
+                                Text(slot.used ? "\(slot.slug) · \(slot.size) B\(slot.verified ? " · 已校验" : "")" : "未写入")
                                     .font(.system(size: 10, design: .monospaced))
                                     .foregroundColor(Palette.muted)
                             }

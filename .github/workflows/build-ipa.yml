@@ -4,6 +4,12 @@ on:
   # 默认不再随 push / tag 自动构建（省额度）：日常用本地 Scripts/build_local.sh 编译上传，
   # 或在 Actions 页面手动触发本工作流；sync-upstream 仅在仓库变量 AUTO_BUILD=true 时调用。
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "要构建并发布 Release 的 tag（留空则构建当前分支）"
+        type: string
+        required: false
+        default: ""
   workflow_call:
     inputs:
       tag:

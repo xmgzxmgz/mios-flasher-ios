@@ -78,7 +78,7 @@ final class TcpRpcChannel: RpcChannel {
 /// Mirrors Android's `udpExchangeWithReqId`: up to 5 attempts, each one
 /// discarding every datagram whose magic/version/op/reqId does not match the
 /// pending request and reading on until the per-attempt deadline
-/// (750 ms, or 2800 ms for Flash operations).
+/// (750 ms, or 4000 ms for Flash operations, v1.7.0).
 final class UdpRpcChannel: RpcChannel {
     private let channel: NWChannel
     private let attempts: Int
@@ -89,7 +89,8 @@ final class UdpRpcChannel: RpcChannel {
     var label: String { "UDP \(channel.port)" }
 
     private static let normalTimeout: TimeInterval = 0.75
-    private static let flashTimeout: TimeInterval = 2.8
+    /// v1.7.0：Flash 类 op 单次 UDP 尝试等待 2.8s -> 4.0s（对齐 Android `UDP_FLASH_ATTEMPT_TIMEOUT_MS`）
+    private static let flashTimeout: TimeInterval = 4.0
 
     init(host: String, port: UInt16 = UInt16(MthClient.defaultPort), attempts: Int = 5) {
         channel = NWChannel(host: host, port: port, useUDP: true)

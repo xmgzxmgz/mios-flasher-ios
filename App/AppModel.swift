@@ -815,10 +815,14 @@ final class AppModel: ObservableObject {
                 client.close()
                 self.ui {
                     self.themeBusy = false
-                    self.themeStage = result.activeSlot == slot
-                        ? "主题切换成功: 槽位 #\(slot)"
-                        : "切换未生效: 当前激活 #\(result.activeSlot)"
-                    self.log("切换槽位 #\(slot) -> 激活 #\(result.activeSlot)")
+                    if result.activeSlot == slot {
+                        self.themeStage = result.reconciled
+                            ? "主题切换成功: 槽位 #\(slot)（应答超时，已核对目录确认）"
+                            : "主题切换成功: 槽位 #\(slot)"
+                    } else {
+                        self.themeStage = "切换未生效: 当前激活 #\(result.activeSlot)"
+                    }
+                    self.log("切换槽位 #\(slot) -> 激活 #\(result.activeSlot)\(result.reconciled ? " (reconciled)" : "")")
                     self.refreshCatalog()
                 }
             } catch {

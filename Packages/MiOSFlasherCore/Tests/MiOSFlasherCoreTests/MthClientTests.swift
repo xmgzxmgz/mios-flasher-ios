@@ -20,6 +20,11 @@ final class FakeRpcChannel: RpcChannel {
     var fsReclaimedFiles = 0
     var fsEntries: [(name: String, isDir: Bool, tag: Int, size: UInt32)] = []
     var fsDeletedPaths: [String] = []
+    var verifiedSlots: Set<Int> = []
+    var catalogSlots: [(slot: Int, used: Bool, crc: UInt32, size: Int, slug: String)] = []
+    var selectStatus = 0
+    var selectFailuresRemaining = 0
+    var selectFailureSwitches = true
 
     init(label: String = "TCP 16869") {
         self.label = label
@@ -54,10 +59,26 @@ final class FakeRpcChannel: RpcChannel {
             return response(op: op, slot: 0, status: 0, reqId: reqId, offset: maxThemeBytes, length: 1, crc: 0, body: [])
         case .list:
             var slots = [UInt8](repeating: 0, count: 512)
+            if !catalogSlots.isEmpty {
+                for entry in catalogSlots {
+                    let base = entry.slot * 64
+                    slots[base] = entry.used ? 1 : 0
+                    slots[base + 3] = verifiedSlots.contains(entry.slot) ? 1 : 0
+                    let size = LE.u32(entry.size)
+                    for i in 0..<4 { slots[base + 4 + i] = size[i] }
+                    let crc = LE.u32(Int(entry.crc))
+                    for i in 0..<4 { slots[base + 8 + i] = crc[i] }
+                    let slug = [UInt8](entry.slug.utf8)
+                    for i in 0..<min(slug.count, 19) { slots[base + 12 + i] = slug[i] }
+                }
+                return response(op: op, slot: activeSlot, status: 0, reqId: reqId,
+                                offset: 0, length: 512, crc: catalogSeq, body: slots)
+            }
             for index in 0..<8 {
                 let base = index * 64
                 let used = index == assignedSlot
                 slots[base] = used ? 1 : 0
+                slots[base + 3] = verifiedSlots.contains(index) ? 1 : 0
                 if used {
                     let size = LE.u32(uploadedBytes.count)
                     for i in 0..<4 { slots[base + 4 + i] = size[i] }
@@ -90,6 +111,15 @@ final class FakeRpcChannel: RpcChannel {
             activeSlot = slot
             return response(op: op, slot: activeSlot, status: 0, reqId: reqId, offset: installedSlot, length: 0, crc: 0, body: [])
         case .select:
+            if selectStatus != 0 {
+                return response(op: op, slot: slot, status: selectStatus, reqId: reqId, offset: 0, length: 0, crc: 0, body: [])
+            }
+            if selectFailuresRemaining > 0 {
+                // 车机已切换，但应答在回程丢失/超时
+                selectFailuresRemaining -= 1
+                if selectFailureSwitches { activeSlot = slot }
+                throw NinebotError.transport("SELECT 应答超时")
+            }
             activeSlot = slot
             return response(op: op, slot: slot, status: 0, reqId: reqId, offset: 0, length: 0, crc: catalogSeq, body: [])
         case .fsStat:
@@ -197,6 +227,65 @@ final class MthClientTests: XCTestCase {
         XCTAssertEqual(catalog.slots[3].size, 4)
         XCTAssertTrue(catalog.slots[3].used)
         XCTAssertFalse(catalog.slots[0].used)
+        XCTAssertFalse(catalog.slots[3].verified)
+    }
+
+    func testCatalogParsesVerifiedFlag() throws {
+        let channel = FakeRpcChannel()
+        channel.catalogSlots = [
+            (slot: 2, used: true, crc: 0xDEAD_BEEF, size: 4096, slug: "xiaomi_os"),
+            (slot: 5, used: true, crc: 0x1234_5678, size: 1024, slug: "bmw_id8"),
+        ]
+        channel.verifiedSlots = [2]
+        let client = MthClient(channel: channel)
+        let catalog = try client.catalog()
+        XCTAssertTrue(catalog.slots[2].verified)
+        XCTAssertFalse(catalog.slots[5].verified)
+        XCTAssertEqual(catalog.slots[2].slug, "xiaomi_os")
+    }
+
+    func testSelectReconcilesAfterResponseTimeout() throws {
+        let channel = FakeRpcChannel()
+        channel.activeSlot = 2
+        channel.catalogSlots = [
+            (slot: 5, used: true, crc: 0x1234_5678, size: 1024, slug: "eva_system01"),
+        ]
+        channel.selectFailuresRemaining = 1
+        let client = MthClient(channel: channel)
+        client.channelFactory = { channel }
+        let result = try client.select(slot: 5, expectedSeq: 77, expectedCrc: 0x1234_5678, enforceIdentity: true)
+        XCTAssertEqual(result.activeSlot, 5)
+        XCTAssertEqual(result.seq, 77)
+        XCTAssertTrue(result.reconciled)
+        XCTAssertEqual(Array(channel.calls.suffix(2)), [MthClient.Op.select.rawValue, MthClient.Op.list.rawValue])
+    }
+
+    func testSelectDoesNotReconcileWhenTargetNotActive() throws {
+        let channel = FakeRpcChannel()
+        channel.activeSlot = 2
+        channel.catalogSlots = [
+            (slot: 5, used: true, crc: 0x1234_5678, size: 1024, slug: "eva_system01"),
+        ]
+        channel.selectFailuresRemaining = 1
+        channel.selectFailureSwitches = false
+        let client = MthClient(channel: channel)
+        client.channelFactory = { channel }
+        XCTAssertThrowsError(try client.select(slot: 5, expectedSeq: 77, expectedCrc: 0x1234_5678, enforceIdentity: true))
+    }
+
+    func testSelectStatusErrorIsNotReconciled() throws {
+        let channel = FakeRpcChannel()
+        channel.activeSlot = 5
+        channel.catalogSlots = [
+            (slot: 5, used: true, crc: 0x1234_5678, size: 1024, slug: "eva_system01"),
+        ]
+        channel.selectStatus = 2
+        let client = MthClient(channel: channel)
+        client.channelFactory = { channel }
+        XCTAssertThrowsError(try client.select(slot: 5, expectedSeq: 77, expectedCrc: 0x1234_5678, enforceIdentity: true)) { error in
+            XCTAssertTrue(error is MthStatusError)
+        }
+        XCTAssertFalse(channel.calls.contains(MthClient.Op.list.rawValue))
     }
 
     func testFsStatListAndDelete() throws {

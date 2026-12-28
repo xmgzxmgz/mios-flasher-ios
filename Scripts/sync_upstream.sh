@@ -6,7 +6,8 @@
 # - if only MainActivity constants / copy changed: extracts assets, validates
 #   firmware + themes with MiOSFlasherCore, rewrites constants / tests / CI /
 #   README, commits, tags and pushes (which makes the build job run)
-# - if protocol classes changed: opens an issue and stops without publishing
+# - if protocol classes changed: opens an issue and stops without publishing,
+#   unless workflow_dispatch set allow_protocol_change=true (after a manual port)
 #
 # Env: DRY_RUN=1 -> perform everything except git commit/tag/push (local test)
 set -euo pipefail
@@ -86,15 +87,22 @@ fi
 if [ "$changed" = "1" ]; then
   echo "protocol layer changed:"
   cat "$work/proto.diff"
-  if [ "$DRY_RUN" != "1" ]; then
-    title="[auto-sync] 上游 ${new_tag} 协议层有变化，需人工评估"
-    if ! gh issue list --repo "$REPO" --state open --search "in:title 上游 ${new_tag} 协议层" --json number --jq '.[0].number' | grep -q .; then
-      body=$(printf '上游发布 `%s`，`com/mios/flasher` 下除 `MainActivity` 外以下文件发生变化，自动同步已中止，未发布新版本。\n\n```\n%s\n```\n\n请人工核对协议差异并按 README 第 7 节移植。' "$new_tag" "$(cat "$work/proto.diff")")
-      gh issue create --repo "$REPO" --title "$title" --body "$body" || true
-    fi
-  fi
-  out_new_tag ""
-  exit 0
+  case "${ALLOW_PROTOCOL_CHANGE:-0}" in
+    1|true|TRUE|yes|YES)
+      echo "ALLOW_PROTOCOL_CHANGE=${ALLOW_PROTOCOL_CHANGE}: 已人工移植协议层改动，跳过中止继续同步"
+      ;;
+    *)
+      if [ "$DRY_RUN" != "1" ]; then
+        title="[auto-sync] 上游 ${new_tag} 协议层有变化，需人工评估"
+        if ! gh issue list --repo "$REPO" --state open --search "in:title 上游 ${new_tag} 协议层" --json number --jq '.[0].number' | grep -q .; then
+          body=$(printf '上游发布 `%s`，`com/mios/flasher` 下除 `MainActivity` 外以下文件发生变化，自动同步已中止，未发布新版本。\n\n```\n%s\n```\n\n请人工核对协议差异并按 README 第 7 节移植；移植完成后在 Actions 手动触发本工作流并勾选 `allow_protocol_change` 即可继续同步。' "$new_tag" "$(cat "$work/proto.diff")")
+          gh issue create --repo "$REPO" --title "$title" --body "$body" || true
+        fi
+      fi
+      out_new_tag ""
+      exit 0
+      ;;
+  esac
 fi
 
 echo "==> extract assets"

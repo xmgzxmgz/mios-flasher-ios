@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch:
+    inputs:
+      allow_protocol_change:
+        description: "已人工移植协议层改动，允许本次同步跳过协议差异中止"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -37,6 +43,7 @@ jobs:
         id: sync
         env:
           GH_TOKEN: ${{ github.token }}
+          ALLOW_PROTOCOL_CHANGE: ${{ inputs.allow_protocol_change || 'false' }}
         run: bash Scripts/sync_upstream.sh
 
   build:

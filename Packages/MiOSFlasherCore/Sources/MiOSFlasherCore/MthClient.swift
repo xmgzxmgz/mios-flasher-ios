@@ -39,6 +39,8 @@ public final class MthClient {
         public let slot: Int
         public let used: Bool
         public let flags: Int
+        /// v1.7.0: 槽位记录偏移 3 的 bit0 —— 固件侧记录该槽位已通过整包校验。
+        public let verified: Bool
         public let size: Int
         public let crc32: UInt32
         public let slug: String
@@ -58,6 +60,15 @@ public final class MthClient {
     public struct SelectResult {
         public let activeSlot: Int
         public let seq: UInt32
+        /// v1.7.0: true 表示 SELECT 应答超时/丢包后，通过重新读取目录核对确认目标
+        /// 槽位已成为激活槽位（`reconcileSelectedSlot`），并非直接来自 SELECT 应答。
+        public let reconciled: Bool
+
+        public init(activeSlot: Int, seq: UInt32, reconciled: Bool = false) {
+            self.activeSlot = activeSlot
+            self.seq = seq
+            self.reconciled = reconciled
+        }
     }
 
     /// `/data` 分区容量统计（FS_STAT = 48）。
@@ -146,7 +157,7 @@ public final class MthClient {
                      timeout: TimeInterval? = nil) throws -> [UInt8] {
         let reqId = nextReqId()
         let packet = buildPacket(op: op, slot: slot, reqId: reqId, offset: offset, length: length, crc32: crc32, payload: payload)
-        let effectiveTimeout = timeout ?? (MthHeader.isFlashOp(op.rawValue) ? 14.0 : 3.0)
+        let effectiveTimeout = timeout ?? (MthHeader.isFlashOp(op.rawValue) ? 20.0 : 3.0)
         // 通道负责丢弃不匹配包并在截止时间内重试（UDP 5 次 / TCP 排空错位帧），
         // 与 Android 的 udpExchangeWithReqId 行为一致；这里不再整体重发，
         // 否则会在车机已处理请求时制造重复包并加剧流错位。
@@ -204,12 +215,14 @@ public final class MthClient {
             let base = index * 64 + 24
             let used = Int(listResponse[base]) != 0
             let flags = Int(listResponse[base + 1])
+            let verified = (listResponse[base + 3] & 1) != 0
             let size = Int(listResponse.i32le(at: base + 4))
             let crc = listResponse.u32le(at: base + 8)
             let slug = MthClient.boundedCString(listResponse.slice((base + 12)..<(base + 32))) ?? ""
             let titleRaw = MthClient.boundedCString(listResponse.slice((base + 32)..<(base + 64)))
             let title = (titleRaw == nil || titleRaw!.isEmpty) ? "slot_\(index)" : titleRaw!
-            slots.append(SlotInfo(slot: index, used: used, flags: flags, size: size, crc32: crc, slug: slug, title: title))
+            slots.append(SlotInfo(slot: index, used: used, flags: flags, verified: verified,
+                                  size: size, crc32: crc, slug: slug, title: title))
         }
         return Catalog(activeSlot: activeSlot, activeState: activeState, seq: seq, maxThemeBytes: helloInfo.maxThemeBytes, slots: slots)
     }
@@ -371,7 +384,14 @@ public final class MthClient {
             } catch let status as MthStatusError {
                 throw status
             } catch {
-                // 链路在 COMMIT 期间断开：槽位可能已写入 Flash，不能再发 ABORT
+                // 链路在 COMMIT 期间断开：槽位可能已写入 Flash，不能再发 ABORT。
+                // v1.7.0：先用新会话查目录核对（对齐 Android `reconcileCommittedSlot`），
+                // 确认槽位已按本包 size/CRC/slug 写入且（autoActivate 时）已激活，则按成功返回；
+                // 核对无法确认时才抛「提交待确认」让用户刷新目录核对。
+                if let committedSlot = reconcileCommittedSlot(slot: slot, package: package, requireActive: autoActivate) {
+                    progress?(package.totalBytes, package.totalBytes, "槽位 #\(committedSlot) 提交成功（应答超时，已核对目录确认）")
+                    return committedSlot
+                }
                 throw MthIndeterminateCommitError(slot: slot)
             }
 
@@ -391,13 +411,70 @@ public final class MthClient {
         }
     }
 
+    /// SELECT 应答丢失/超时后核对车机实际激活槽位（v1.7.0 `reconcileSelectedSlot`）：
+    /// 重开通道读目录，若目标槽位确已成为激活槽位（且未要求身份校验或 CRC 一致），
+    /// 返回 `reconciled = true` 的结果；最多尝试 `maxReconcileAttempts` 次，间隔 120 ms。
+    private func reconcileSelectedSlot(slot: Int, expectedCrc: UInt32, enforceIdentity: Bool) -> SelectResult? {
+        for attempt in 0..<MthClient.maxReconcileAttempts {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.12) }
+            guard let list = try? listResponse(), list.count >= 536 else { continue }
+            let activeSlot = Int(list[6])
+            guard activeSlot == slot else { continue }
+            let seq = list.u32le(at: 20)
+            if slot == MthClient.builtinSlot {
+                return SelectResult(activeSlot: activeSlot, seq: seq, reconciled: true)
+            }
+            guard slot >= 0, slot < MthClient.maxSlots else { continue }
+            let base = slot * 64 + 24
+            let used = list[base] != 0
+            let crc = list.u32le(at: base + 8)
+            if used && (!enforceIdentity || crc == expectedCrc) {
+                return SelectResult(activeSlot: activeSlot, seq: seq, reconciled: true)
+            }
+        }
+        return nil
+    }
+
+    /// COMMIT 应答丢失后核对槽位是否已写入（v1.7.0 `reconcileCommittedSlot`）。
+    /// 返回确认写入的槽位号；无法确认返回 nil。会通过 `channelFactory` 开新会话查询目录。
+    private func reconcileCommittedSlot(slot: Int, package: NtmPackage, requireActive: Bool) -> Int? {
+        guard slot >= 0, slot < MthClient.maxSlots, let factory = channelFactory else { return nil }
+        for attempt in 0..<MthClient.maxReconcileAttempts {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.12) }
+            guard let fresh = try? factory() else { continue }
+            let probe = MthClient(channel: fresh)
+            defer { probe.close() }
+            guard let catalog = try? probe.catalog(), catalog.slots.count > slot else { continue }
+            let info = catalog.slots[slot]
+            if info.used, info.size == package.totalBytes, info.crc32 == package.fullCrc32, info.slug == package.slug,
+               !requireActive || catalog.activeSlot == slot {
+                return slot
+            }
+        }
+        return nil
+    }
+
     public func select(slot: Int, expectedSeq: UInt32, expectedCrc: UInt32, enforceIdentity: Bool) throws -> SelectResult {
-        let response = try rpc(.select,
-                               slot: slot,
-                               offset: enforceIdentity ? Int(expectedSeq) : 0,
-                               length: enforceIdentity ? 1 : 0,
-                               crc32: enforceIdentity ? expectedCrc : 0)
-        return SelectResult(activeSlot: Int(response[6]), seq: response.u32le(at: 20))
+        do {
+            let response = try rpc(.select,
+                                   slot: slot,
+                                   offset: enforceIdentity ? Int(expectedSeq) : 0,
+                                   length: enforceIdentity ? 1 : 0,
+                                   crc32: enforceIdentity ? expectedCrc : 0)
+            return SelectResult(activeSlot: Int(response[6]), seq: response.u32le(at: 20))
+        } catch let status as MthStatusError {
+            throw status
+        } catch {
+            // v1.7.0：SELECT 应答超时/丢包时车机可能已经完成切换。重开通道读取目录核对，
+            // 确认目标槽位成为激活槽位则视为切换成功；核对失败仍抛出原传输错误。
+            guard let factory = channelFactory, let fresh = try? factory() else { throw error }
+            channel.close()
+            channel = fresh
+            if let reconciled = reconcileSelectedSlot(slot: slot, expectedCrc: expectedCrc, enforceIdentity: enforceIdentity) {
+                return reconciled
+            }
+            throw error
+        }
     }
 
     public func delete(slot: Int, expectedSeq: UInt32, expectedCrc: UInt32, enforceIdentity: Bool) throws {

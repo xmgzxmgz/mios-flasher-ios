@@ -14,13 +14,13 @@ final class PackageValidationTests: XCTestCase {
 
     func testInflateAndFirmwareValidation() throws {
         let firmware = try fixture("mios-tft", "bin")
-        XCTAssertEqual(firmware.count, 4_164_709)
+        XCTAssertEqual(firmware.count, 4_156_779)
         let info = try FirmwareValidator.validate(firmware)
         XCTAssertEqual(info.partitions.count, 4)
         XCTAssertEqual(info.versionLabel, "2.5.15")
-        XCTAssertEqual(Hex.encode(info.md5), "7b841b58c3ca4641f42882ed63f3baef")
+        XCTAssertEqual(Hex.encode(info.md5), "9afe587cae7d1c51685987c82621ae9b")
         let apPart = info.partitions.first { $0.name == "nuttx_ap.bin" }
-        XCTAssertEqual(apPart?.size, 2_424_700)
+        XCTAssertEqual(apPart?.size, 2_425_600)
         let xipPart = info.partitions.first { $0.name == "nuttx_a7_psram_xip.bin" }
         XCTAssertEqual(xipPart?.size, 4_698_116)
     }
@@ -42,8 +42,8 @@ final class PackageValidationTests: XCTestCase {
         let package = try NtmPackage.validate(theme)
         XCTAssertEqual(package.slug, "eva_system01")
         XCTAssertEqual(package.title, "EVA 战术蜂窝")
-        XCTAssertEqual(package.totalBytes, 463_316)
-        XCTAssertEqual(package.fullCrc32, 0x41B7_517F)
+        XCTAssertEqual(package.totalBytes, 473_620)
+        XCTAssertEqual(package.fullCrc32, 0x6ECD_D182)
         XCTAssertEqual(package.slugBytes20.prefix(12), Array("eva_system01".utf8).prefix(12)[...])
         XCTAssertEqual(package.slugBytes20.count, 20)
     }
@@ -54,8 +54,8 @@ final class PackageValidationTests: XCTestCase {
         let package = try NtmPackage.validate(theme)
         XCTAssertEqual(package.slug, "xiaomi_os")
         XCTAssertEqual(package.title, "小米澎湃 OS · 光域")
-        XCTAssertEqual(package.totalBytes, 892_132)
-        XCTAssertEqual(package.fullCrc32, 0x1FA2_D37F)
+        XCTAssertEqual(package.totalBytes, 868_600)
+        XCTAssertEqual(package.fullCrc32, 0x9AFA_6CAD)
     }
 
     func testBMWId8ThemePackageValidation() throws {
@@ -63,16 +63,16 @@ final class PackageValidationTests: XCTestCase {
         let package = try NtmPackage.validate(theme)
         XCTAssertEqual(package.slug, "bmw_id8")
         XCTAssertEqual(package.title, "BMW iDrive 8")
-        XCTAssertEqual(package.totalBytes, 950_664)
-        XCTAssertEqual(package.fullCrc32, 0xD1DD_E60E)
+        XCTAssertEqual(package.totalBytes, 961_528)
+        XCTAssertEqual(package.fullCrc32, 0x098A_8788)
     }
 
     func testKTMThemePackageValidation() throws {
         let theme = try fixture("ktm_track_big", "ntm")
         let package = try NtmPackage.validate(theme)
         XCTAssertEqual(package.slug, "ktm_track_big")
-        XCTAssertEqual(package.totalBytes, 482_000)
-        XCTAssertEqual(package.fullCrc32, 0x1227_00B0)
+        XCTAssertEqual(package.totalBytes, 495_280)
+        XCTAssertEqual(package.fullCrc32, 0xDADD_07BA)
     }
 
     func testThemeRejectsTruncatedPayload() throws {

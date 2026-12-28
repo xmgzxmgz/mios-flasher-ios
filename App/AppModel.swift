@@ -29,7 +29,7 @@ enum FirmwareChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .mios: return "mios-tft v1.6.4（米系主题）"
+        case .mios: return "mios-tft v1.7.0（米系主题）"
         case .stock: return "原厂 2.5.15 回滚包"
         case .custom: return "本地自定义固件"
         }
@@ -37,7 +37,7 @@ enum FirmwareChoice: String, CaseIterable, Identifiable {
 
     var shortTitle: String {
         switch self {
-        case .mios: return "米系 v1.6.4"
+        case .mios: return "米系 v1.7.0"
         case .stock: return "原厂回滚"
         case .custom: return "自定义"
         }
@@ -121,7 +121,7 @@ final class AppModel: ObservableObject {
     @Published var importedThemeName: String?
     @Published var importedThemeData: [UInt8]?
 
-    // MARK: /data filesystem (v1.6.4+)
+    // MARK: /data filesystem (v1.7.0+)
     @Published var fsStat: MthClient.FsStat?
     @Published var fsEntries: [MthClient.FsEntry] = []
     @Published var fsPath: String = "/data/mios"
@@ -143,8 +143,8 @@ final class AppModel: ObservableObject {
     private var flashToken: CancelToken?
 
     static let miosAsset = FirmwareAsset(resourceName: "mios-tft",
-                                         expectedSize: 4_164_709,
-                                         expectedSha256: "b768ebd6c8c1f6548fe09d09c4291ad35398a3693c1d1684caf54f4b3ef8eb1b")
+                                         expectedSize: 4_156_779,
+                                         expectedSha256: "3bf0d7548cee21c1129e62ce8e591570edc0dcaecdfad8f0909a10778386fded")
     static let stockAsset = FirmwareAsset(resourceName: "Stock_TFT_2.5.15_FullAB_Rollback",
                                           expectedSize: 3_995_664,
                                           expectedSha256: "5e1ad2ce64c94f03183f2679c8ab5abc6c83dca2040d34332291b1be55db0a6a")
@@ -201,7 +201,7 @@ final class AppModel: ObservableObject {
         }
         session.start()
         savedKeyCount = keyStore.count()
-        log("miosflasher iOS v1.6.4 初始化完成")
+        log("miosflasher iOS v1.7.0 初始化完成")
         log(AppModel.hasBundledMios
             ? "内置固件 #1: mios-tft.bin (\(AppModel.miosAsset.expectedSize) B)"
             : "未内置 mios-tft.bin，请从本地导入固件")
@@ -525,7 +525,7 @@ final class AppModel: ObservableObject {
         switch choice {
         case .mios:
             let data = try loadBundled(AppModel.miosAsset)
-            return (data, "米系 mios-tft v1.6.4")
+            return (data, "米系 mios-tft v1.7.0")
         case .stock:
             let data = try loadBundled(AppModel.stockAsset)
             return (data, "原厂 2.5.15 回滚包")
@@ -874,7 +874,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Reads `/data` capacity (and when `cleanup == true` triggers orphan /
-    /// `stage.tmp` reclaim on the dashboard, enforcing the v1.6.4+ FS_STAT op).
+    /// `stage.tmp` reclaim on the dashboard, enforcing the v1.7.0+ FS_STAT op).
     func refreshFsStat(cleanup: Bool = false) {
         let host = tftIP.trimmingCharacters(in: .whitespaces)
         guard !host.isEmpty, !fsBusy, !themeBusy else { return }
@@ -893,7 +893,7 @@ final class AppModel: ObservableObject {
                         let bytes = Int(stat?.reclaimedBytes ?? 0)
                         self.fsStage = "已清理 \(files) 个残留文件，释放 \(AppModel.formatBytes(bytes))"
                     } else {
-                        self.fsStage = stat == nil ? "当前车机固件不支持 /data 容量接口（需 v1.6.4+ mios-tft）" : "已读取 /data 容量"
+                        self.fsStage = stat == nil ? "当前车机固件不支持 /data 容量接口（需 v1.7.0+ mios-tft）" : "已读取 /data 容量"
                     }
                     self.log(self.fsStage)
                 }

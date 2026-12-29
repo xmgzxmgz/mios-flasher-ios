@@ -206,7 +206,7 @@ final class FakeRpcChannel: RpcChannel {
             putU16(600, at: 12)                 // targetRange: 60.0 km
             putU16(520, at: 14)                 // stockRange: 52.0 km
             putU16(350, at: 16)                 // learnedMaturity: 35.0 km
-            putU16((-50) & 0xFFFF, at: 18)      // ambientTemp: -5 °C
+            putU16((-5) & 0xFFFF, at: 18)       // ambientTemp: -5 °C
             putU32(1234, at: 20)                // lifetimeKm
             putU16(5120, at: 24)                // liveVolt: 51.20 V
             body[26] = 25                       // reservePctX4: 6.25 %

@@ -25,6 +25,12 @@ final class FakeRpcChannel: RpcChannel {
     var selectStatus = 0
     var selectFailuresRemaining = 0
     var selectFailureSwitches = true
+    var rangeStatus = 0
+    var rangeCapacityDah = 0
+    var rangeState = 0
+    var rangeFlags = 0
+    var lastRangeSetSlot = -1
+    var lastRangeSetOffset = -1
 
     init(label: String = "TCP 16869") {
         self.label = label
@@ -163,6 +169,50 @@ final class FakeRpcChannel: RpcChannel {
             let path = String(decoding: payload.dropLast(), as: UTF8.self)
             fsDeletedPaths.append(path)
             return response(op: op, slot: 0, status: 0, reqId: reqId, offset: 4096, length: 0, crc: 0, body: [])
+        case .rangeGet, .rangeSet:
+            if rangeStatus != 0 {
+                return response(op: op, slot: 0, status: rangeStatus, reqId: reqId, offset: 0, length: 0, crc: 0, body: [])
+            }
+            if op == MthClient.Op.rangeSet.rawValue {
+                lastRangeSetSlot = slot
+                lastRangeSetOffset = offset
+                if offset == 0 {
+                    rangeCapacityDah = 0
+                    rangeState = 0
+                    rangeFlags = 0
+                } else {
+                    rangeCapacityDah = offset
+                    rangeState = 2
+                    rangeFlags = 1 | 2 | 8
+                }
+            }
+            var body = [UInt8](repeating: 0, count: 32)
+            func putU16(_ value: Int, at index: Int) {
+                let bytes = LE.u32(value & 0xFFFF)
+                body[index] = bytes[0]
+                body[index + 1] = bytes[1]
+            }
+            func putU32(_ value: Int, at index: Int) {
+                let bytes = LE.u32(value)
+                for i in 0..<4 { body[index + i] = bytes[i] }
+            }
+            putU16(rangeCapacityDah, at: 0)
+            body[2] = UInt8(rangeState & 0xFF)
+            body[3] = UInt8(rangeFlags & 0xFF)
+            putU16(4600, at: 4)                 // qEff: 460.0 mAh/km
+            putU16(560, at: 6)                  // cEff: 56.0 Ah
+            putU16(620, at: 8)                  // fullRange: 62.0 km
+            putU16(580, at: 10)                 // dispRange: 58.0 km
+            putU16(600, at: 12)                 // targetRange: 60.0 km
+            putU16(520, at: 14)                 // stockRange: 52.0 km
+            putU16(350, at: 16)                 // learnedMaturity: 35.0 km
+            putU16((-50) & 0xFFFF, at: 18)      // ambientTemp: -5 °C
+            putU32(1234, at: 20)                // lifetimeKm
+            putU16(5120, at: 24)                // liveVolt: 51.20 V
+            body[26] = 25                       // reservePctX4: 6.25 %
+            body[27] = 30                       // coldWeightPct: 30 %
+            putU32(42, at: 28)                  // seq
+            return response(op: op, slot: 0, status: 0, reqId: reqId, offset: 0, length: 32, crc: 0, body: body)
         case .delete, .abort, .none:
             return response(op: op, slot: slot, status: 0, reqId: reqId, offset: 0, length: 0, crc: 0, body: [])
         }
@@ -333,6 +383,83 @@ final class MthClientTests: XCTestCase {
         let client = MthClient(channel: channel)
         XCTAssertNil(try client.fsStat(enforce: false))
         XCTAssertThrowsError(try client.fsStat(enforce: true))
+    }
+
+    func testQuerySmartRangeParsesPayload() throws {
+        let channel = FakeRpcChannel()
+        channel.rangeCapacityDah = 570
+        channel.rangeState = 2
+        channel.rangeFlags = 1 | 2 | 8 | 16
+        let client = MthClient(channel: channel)
+        let st = try client.querySmartRange()
+        XCTAssertEqual(st?.capacityDah, 570)
+        XCTAssertEqual(st?.state, 2)
+        XCTAssertEqual(st?.flags, 1 | 2 | 8 | 16)
+        XCTAssertEqual(st?.qEff01mAh, 4600)
+        XCTAssertEqual(st?.cEffDah, 560)
+        XCTAssertEqual(st?.fullRangeDkm, 620)
+        XCTAssertEqual(st?.dispRangeDkm, 580)
+        XCTAssertEqual(st?.targetRangeDkm, 600)
+        XCTAssertEqual(st?.stockRangeDkm, 520)
+        XCTAssertEqual(st?.learnedMaturityDkm, 350)
+        XCTAssertEqual(st?.ambientTempC, -5)
+        XCTAssertEqual(st?.lifetimeKm, 1234)
+        XCTAssertEqual(st?.liveVoltCv, 5120)
+        XCTAssertEqual(st?.reservePctX4, 25)
+        XCTAssertEqual(st?.coldWeightPct, 30)
+        XCTAssertEqual(st?.seq, 42)
+        XCTAssertTrue(st?.isEnabled == true)
+        XCTAssertTrue(st?.isProxyPv == true)
+        XCTAssertTrue(st?.isTempValid == true)
+        XCTAssertTrue(st?.isLiveVoltOk == false)
+        XCTAssertTrue(st?.isLiveCurrOk == true)
+        XCTAssertTrue(st?.isCharging == true)
+        XCTAssertEqual(channel.calls, [MthClient.Op.rangeGet.rawValue])
+    }
+
+    func testQuerySmartRangeUnsupportedFirmwareReturnsNil() throws {
+        let channel = FakeRpcChannel()
+        channel.rangeStatus = 1
+        let client = MthClient(channel: channel)
+        XCTAssertNil(try client.querySmartRange())
+    }
+
+    func testConfigureSmartRangeValidationAndRequest() throws {
+        let channel = FakeRpcChannel()
+        let client = MthClient(channel: channel)
+        XCTAssertThrowsError(try client.configureSmartRange(capacityDah: 99))
+        XCTAssertThrowsError(try client.configureSmartRange(capacityDah: 2501))
+        XCTAssertTrue(channel.calls.isEmpty)
+        let st = try client.configureSmartRange(capacityDah: 570, resetLearning: true)
+        XCTAssertEqual(channel.lastRangeSetSlot, 1)
+        XCTAssertEqual(channel.lastRangeSetOffset, 570)
+        XCTAssertEqual(st.capacityDah, 570)
+        XCTAssertTrue(st.isEnabled)
+        XCTAssertEqual(channel.calls, [MthClient.Op.rangeSet.rawValue])
+    }
+
+    func testDisableSmartRangeSendsZeroCapacity() throws {
+        let channel = FakeRpcChannel()
+        let client = MthClient(channel: channel)
+        let st = try client.configureSmartRange(capacityDah: 0)
+        XCTAssertEqual(channel.lastRangeSetSlot, 0)
+        XCTAssertEqual(channel.lastRangeSetOffset, 0)
+        XCTAssertEqual(st.capacityDah, 0)
+        XCTAssertFalse(st.isEnabled)
+    }
+
+    func testConfigureSmartRangeUnsupportedFirmwareError() throws {
+        let channel = FakeRpcChannel()
+        channel.rangeStatus = 1
+        let client = MthClient(channel: channel)
+        XCTAssertThrowsError(try client.configureSmartRange(capacityDah: 570)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("智能续航"))
+        }
+    }
+
+    func testSmartRangeOpcodesUseFlashTimeout() {
+        XCTAssertTrue(MthHeader.isFlashOp(MthClient.Op.rangeGet.rawValue))
+        XCTAssertTrue(MthHeader.isFlashOp(MthClient.Op.rangeSet.rawValue))
     }
 
     func testSelectAndDelete() throws {

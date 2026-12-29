@@ -20,6 +20,9 @@ public final class MthClient {
     public static let fsTagMiosProtected = 1
     public static let fsTagMiosOrphan = 2
     public static let fsTagMiosExtra = 3
+    /// 智能续航 v2（v1.7.1）：标称电池容量 10.0 ~ 250.0 Ah，单位为 0.1 Ah。
+    public static let rangeCapMinDah = 100
+    public static let rangeCapMaxDah = 2500
 
     public enum Op: UInt8 {
         case hello = 1
@@ -33,6 +36,9 @@ public final class MthClient {
         case fsStat = 48
         case fsList = 49
         case fsDelete = 50
+        /// v1.7.1: 智能续航 v2 状态查询 / 配置（MTH_OP_RANGE_GET / MTH_OP_RANGE_SET）
+        case rangeGet = 64
+        case rangeSet = 65
     }
 
     public struct SlotInfo: Identifiable {
@@ -96,9 +102,43 @@ public final class MthClient {
         public var isSystemProtected: Bool { tag == MthClient.fsTagSystem }
     }
 
+    /// 智能续航 v2 状态（RANGE_GET / RANGE_SET 应答 payload，32 B）。
+    public struct SmartRangeStatus {
+        public let capacityDah: Int
+        public let state: Int
+        public let flags: Int
+        public let qEff01mAh: Int
+        public let cEffDah: Int
+        public let fullRangeDkm: Int
+        public let dispRangeDkm: Int
+        public let targetRangeDkm: Int
+        public let stockRangeDkm: Int
+        public let learnedMaturityDkm: Int
+        public let ambientTempC: Int
+        public let lifetimeKm: UInt32
+        public let liveVoltCv: Int
+        public let reservePctX4: Int
+        public let coldWeightPct: Int
+        public let seq: UInt32
+
+        public var isEnabled: Bool { capacityDah >= MthClient.rangeCapMinDah && state > 0 }
+        public var isProxyPv: Bool { (flags & 1) != 0 }
+        public var isTempValid: Bool { (flags & 2) != 0 && ambientTempC > -1000 }
+        public var isLiveVoltOk: Bool { (flags & 4) != 0 }
+        public var isLiveCurrOk: Bool { (flags & 8) != 0 }
+        public var isCharging: Bool { (flags & 16) != 0 }
+    }
+
     public struct CatalogSnapshot {
         public let catalog: Catalog
         public let fsStat: FsStat?
+        public let smartRange: SmartRangeStatus?
+
+        public init(catalog: Catalog, fsStat: FsStat?, smartRange: SmartRangeStatus? = nil) {
+            self.catalog = catalog
+            self.fsStat = fsStat
+            self.smartRange = smartRange
+        }
     }
 
     public typealias ProgressHandler = (_ offset: Int, _ total: Int, _ message: String) -> Void
@@ -501,6 +541,64 @@ public final class MthClient {
             }
             throw status
         }
+    }
+
+    // MARK: - 智能续航 v2 (v1.7.1, RANGE_GET = 64 / RANGE_SET = 65)
+
+    /// 查询智能续航 v2 状态。旧固件返回 status=1（不支持的 opcode）时返回 nil。
+    public func querySmartRange() throws -> SmartRangeStatus? {
+        do {
+            return try rpcSmartRange()
+        } catch let status as MthStatusError {
+            if status.status == 1 { return nil }
+            throw status
+        }
+    }
+
+    private func rpcSmartRange() throws -> SmartRangeStatus {
+        let response = try rpc(.rangeGet, slot: 0)
+        return try MthClient.parseSmartRangePayload(response)
+    }
+
+    /// 配置智能续航 v2：`capacityDah` 为 0 表示关闭并恢复原厂续航；
+    /// 否则为标称容量（10.0 ~ 250.0 Ah → 100...2500，单位 0.1 Ah）。
+    /// `resetLearning`（请求头 slot 字节置 1）会同时清除长期电耗学习记录。
+    public func configureSmartRange(capacityDah: Int, resetLearning: Bool = false) throws -> SmartRangeStatus {
+        if capacityDah != 0 && !(MthClient.rangeCapMinDah...MthClient.rangeCapMaxDah).contains(capacityDah) {
+            throw NinebotError.validation("电池容量需在 10.0 ~ 250.0 Ah 之间")
+        }
+        do {
+            let response = try rpc(.rangeSet,
+                                   slot: resetLearning ? 1 : 0,
+                                   offset: capacityDah)
+            return try MthClient.parseSmartRangePayload(response)
+        } catch let status as MthStatusError where status.status == 1 {
+            throw NinebotError.transport("当前车机固件暂不支持智能续航 v2 接口 (0x41)，请先在卡片 ③ 升级至本版最新 mios-tft 固件")
+        }
+    }
+
+    private static func parseSmartRangePayload(_ rsp: [UInt8]) throws -> SmartRangeStatus {
+        guard rsp.count >= 56, Int(rsp.i32le(at: 16)) >= 32 else {
+            throw NinebotError.transport("智能续航状态返回长度异常 (\(rsp.count) B)")
+        }
+        let base = 24
+        let ambient = Int(Int16(bitPattern: UInt16(rsp.u16le(at: base + 18))))
+        return SmartRangeStatus(capacityDah: rsp.u16le(at: base),
+                                state: Int(rsp[base + 2]),
+                                flags: Int(rsp[base + 3]),
+                                qEff01mAh: rsp.u16le(at: base + 4),
+                                cEffDah: rsp.u16le(at: base + 6),
+                                fullRangeDkm: rsp.u16le(at: base + 8),
+                                dispRangeDkm: rsp.u16le(at: base + 10),
+                                targetRangeDkm: rsp.u16le(at: base + 12),
+                                stockRangeDkm: rsp.u16le(at: base + 14),
+                                learnedMaturityDkm: rsp.u16le(at: base + 16),
+                                ambientTempC: ambient,
+                                lifetimeKm: rsp.u32le(at: base + 20),
+                                liveVoltCv: rsp.u16le(at: base + 24),
+                                reservePctX4: Int(rsp[base + 26]),
+                                coldWeightPct: Int(rsp[base + 27]),
+                                seq: rsp.u32le(at: base + 28))
     }
 
     private func rpcFsStat(enforce: Bool) throws -> FsStat {

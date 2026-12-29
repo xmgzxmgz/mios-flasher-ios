@@ -617,6 +617,8 @@ struct ThemeCard: View {
     @Binding var showThemePicker: Bool
     @State private var pendingDelete: MthClient.SlotInfo?
     @State private var pendingFsDelete: MthClient.FsEntry?
+    @State private var confirmResetSmartRange = false
+    @State private var confirmDisableSmartRange = false
 
     var body: some View {
         CardContainer(title: "④ 主题管理 (MTH1 / NTM1)",
@@ -783,6 +785,69 @@ struct ThemeCard: View {
                     pendingFsDelete = nil
                 }
                 Button("取消", role: .cancel) { pendingFsDelete = nil }
+            }
+
+            Divider().background(Palette.stroke)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("🔋 智能续航 v2 (电池安时锚定 · 长期稳态电耗与冬夏温降解耦)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Palette.text)
+                    Spacer()
+                    Button(model.themeBusy || model.fsBusy ? "通信中..." : "刷新状态") { model.refreshCatalog() }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Palette.blue)
+                        .buttonStyle(.plain)
+                        .disabled(model.themeBusy || model.fsBusy)
+                }
+                Text("填写电池额定容量 (10.0 ~ 250.0 Ah，如 57 或 140) 保存后，内置 UI 与全部 .ntm 主题自动切换为智能续航；单次骑行内仅随里程平稳递减不乱跳，跨骑行持续学习真实电耗与低温可用安时。")
+                    .font(.system(size: 10))
+                    .foregroundColor(Palette.muted)
+                HStack(spacing: 8) {
+                    TextField("电池容量 Ah (如 57)", text: $model.smartRangeAh)
+                        .textFieldStyle(.roundedBorder)
+                        .keyboardType(.decimalPad)
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(maxWidth: 160)
+                    Button("保存并启用") { model.saveSmartRange() }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Palette.green)
+                        .buttonStyle(.plain)
+                        .disabled(model.themeBusy || model.fsBusy)
+                }
+                HStack(spacing: 14) {
+                    Button("重置学习数据") { confirmResetSmartRange = true }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Palette.amber)
+                        .buttonStyle(.plain)
+                        .disabled(model.themeBusy || model.fsBusy)
+                    Button("关闭 (恢复原厂)") { confirmDisableSmartRange = true }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Palette.text)
+                        .buttonStyle(.plain)
+                        .disabled(model.themeBusy || model.fsBusy)
+                }
+                Text(model.smartRangeStage)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(model.smartRange == nil ? Palette.amber : (model.smartRange?.isEnabled == true ? Palette.green : Palette.muted))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .confirmationDialog("重置智能续航学习数据",
+                                isPresented: $confirmResetSmartRange,
+                                titleVisibility: .visible) {
+                Button("确定重置", role: .destructive) { model.resetSmartRangeLearning() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("确定重置长期电耗与冬夏温区学习记录吗？重置后将恢复初始先验电耗 (460.0 mAh/km) 重新学习。")
+            }
+            .confirmationDialog("恢复车机原厂续航",
+                                isPresented: $confirmDisableSmartRange,
+                                titleVisibility: .visible) {
+                Button("恢复原厂", role: .destructive) { model.disableSmartRange() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("确定关闭智能续航并恢复车机原厂续航显示吗？")
             }
 
             VStack(spacing: 8) {

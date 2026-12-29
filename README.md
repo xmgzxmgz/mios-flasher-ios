@@ -1,12 +1,12 @@
 # MIOS Flasher · iOS（九号 TFT 2.5.15「米系」仪表固件 / 主题刷写器）
 
-把 Android 版 `miosflasher_v1.7.0.apk`（`com.mios.flasher`，来自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware)）**完整逆向后重写为 Swift/SwiftUI 的 iOS 实现**，协议层与 Android 原实现逐字节一致，由 GitHub Actions 云端编译产出**未签名 IPA**。
+把 Android 版 `miosflasher_v1.7.1.apk`（`com.mios.flasher`，来自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware)）**完整逆向后重写为 Swift/SwiftUI 的 iOS 实现**，协议层与 Android 原实现逐字节一致，由 GitHub Actions 云端编译产出**未签名 IPA**。
 
-> 本仓库为 [Wwwht123/mios-flasher-ios](https://github.com/Wwwht123/mios-flasher-ios) 的同步分支，已按上游 `miosflasher_v1.7.0.apk` 重新核对协议并更新资源校验（build 18）。
+> 本仓库为 [Wwwht123/mios-flasher-ios](https://github.com/Wwwht123/mios-flasher-ios) 的同步分支，已按上游 `miosflasher_v1.7.1.apk` 重新核对协议并更新资源校验（build 19）。
 
 > 只用于自己车辆仪表的固件升级与主题维护。刷机有风险，请确认 TFT 版本为 **2.5.15（0x025F）** 再操作。
 >
-> **Git 历史中不包含第三方固件包与主题包**（云端构建时会从上游 v1.7.0 Release 临时下载并打进入 IPA）（`mios-tft.bin`、原厂回滚包、`eva_system01.ntm` 均已移除且不进入 Git 历史），请自行从官方 APK / Release 提取后通过 App 的「导入本地固件 / 本地主题」加载，或自行放入 `App/Resources/` 本地构建。
+> **Git 历史中不包含第三方固件包与主题包**（云端构建时会从上游 v1.7.1 Release 临时下载并打进入 IPA）（`mios-tft.bin`、原厂回滚包、`eva_system01.ntm` 均已移除且不进入 Git 历史），请自行从官方 APK / Release 提取后通过 App 的「导入本地固件 / 本地主题」加载，或自行放入 `App/Resources/` 本地构建。
 
 ---
 
@@ -175,9 +175,9 @@ cd Packages/MiOSFlasherCore && swift test
 
 ---
 
-## 7. 同步上游更新（上游仓库已到 v1.7.0）
+## 7. 同步上游更新（上游仓库已到 v1.7.1）
 
-上游每发一版，按下面四步同步即可，本仓库已按此流程对齐到 **v1.7.0**：
+上游每发一版，按下面四步同步即可，本仓库已按此流程对齐到 **v1.7.1**：
 
 1. **拉新包**：`gh release download <tag> --repo ampm801031-ux/ninebot-tft-miui-firmware`，拿到新 APK 与新资产。
 2. **判协议是否变了**：`jadx -d src --no-res <apk>`，与上一版反编译结果比对
@@ -188,6 +188,21 @@ cd Packages/MiOSFlasherCore && swift test
 4. **验证 + 云编译**：`swift test`（核心层）→ 推送 → 等 macos-15 Actions → `gh release upload` 更新资产。
 
 > **GitHub 自动同步**：`.github/workflows/sync-upstream.yml` 每 6 小时检查上游最新 Release；发现新版本时自动执行上面 1～3 步（jadx 反编译新旧 APK 比对协议层 → 提取并校验固件/主题（`Scripts/validate.py`，纯 Python，跑在 `ubuntu-latest`）→ 改写常量、单测、`Support/assets.sha256` 与 README → 提交并打 tag；若仓库变量 `AUTO_BUILD=true` 则再调用 `build-ipa.yml` 云端构建，否则由本地 `Scripts/build_local.sh --upload` 出 IPA）。若协议层类（`MainActivity` 以外）有改动，则自动提 Issue 并中止发布，等待人工移植；移植完成后可在 Actions 页手动触发 `workflow_dispatch` 并勾选 `allow_protocol_change` 继续同步。当前仓库已设置 `AUTO_BUILD=true`，新版本同步打完 tag 后会自动云端编译并把 IPA 挂到 Release。
+
+### v1.7.1 同步记录（2026-12-29）
+
+| 项目 | v1.7.0 | v1.7.1 |
+| --- | --- | --- |
+| `mios-tft.bin` | 4,156,779 B / `3bf0d754…` | **4,165,157 B / `d150fbf2…`** |
+| `xiaomi_os.ntm` | 868,600 B / `6bfce2b6…` | **869,600 B / `d20ff38a…`** |
+| `eva_system01.ntm` | 473,620 B / `e80ea5e6…` | **474,428 B / `e4f666bf…`** |
+| `bmw_id8.ntm` | 961,528 B / `ba476951…` | 未变 |
+| `ktm_track_big.ntm` | 495,280 B / `422d723a…` | 未变 |
+| `原厂回滚包` | 3,995,664 B / `5e1ad2ce…` | 未变 |
+| 协议层（BLE / Encryption2 / OTA / MTH1 / NTM1 校验） | — | **零改动**：`jadx` 反编译 1.7.0 与 1.7.1 逐文件比对，`com/mios/flasher` 除 `MainActivity`（哈希常量 / 版本文案）外全部字节级一致 |
+| 上游新增 | — | 🚨 重要说明（强烈推荐导入全量版 MiOS 主题包 xiaomi_os.ntm）：由于仪表原厂系统固件分区（A7 NOR XIP）剩余空间不足，固件内置的默认 MiOS（米系）界面已无法再进行大规模视觉与动效扩展。本版已将最新升级的 「小米澎湃 OS · 光域」全量版主题包（xiaomi_os.ntm） 置顶内置于 miosflasher v1.7.1 主题管理第 1 位（写入独立的 /data… |
+
+> 升级提醒：新版 `.ntm` 不会自动覆盖正在启用中的旧主题槽位，上传前先切回内置或删除旧槽位。
 
 ### v1.7.0 同步记录（2026-12-28）
 

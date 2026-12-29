@@ -194,7 +194,7 @@ struct ContentView: View {
                     OtaCard(showFirmwarePicker: $showFirmwarePicker, confirmFlash: $confirmFlash)
                     ThemeCard(showThemePicker: $showThemePicker)
                     LogCard()
-                    Text("协议移植自 miosflasher_v1.7.0.apk (com.mios.flasher) · 仅用于自车仪表固件/主题维护")
+                    Text("协议移植自 miosflasher_v1.7.1.apk (com.mios.flasher) · 仅用于自车仪表固件/主题维护")
                         .font(.system(size: 10))
                         .foregroundColor(Palette.muted)
                         .multilineTextAlignment(.center)
@@ -249,7 +249,7 @@ struct HeaderCard: View {
                 Spacer()
             }
             HStack(spacing: 6) {
-                Pill(text: "v1.7.0 iOS", color: Palette.blue)
+                Pill(text: "v1.7.1 iOS", color: Palette.blue)
                 Pill(text: model.buildLabel, color: Palette.muted)
                 Pill(text: model.bluetoothReady ? "蓝牙已就绪" : "蓝牙未就绪",
                      color: model.bluetoothReady ? Palette.green : Palette.amber)
@@ -574,7 +574,7 @@ struct OtaCard: View {
                 Text("· 刷写中保持仪表供电，切勿断电或远离热点")
                 Text("· 完成后仪表自动重启并校验 A/B 分区（30–60 秒）")
                 Text("· 回滚请选择「原厂 2.5.15 回滚包」，流程完全一致")
-                Text("· 本版支持 mios-tft v1.7.0：🚨 重要说明（强烈推荐导入全量版 MiOS 主题包 xiaomi_os.ntm）：由于仪表原厂系统固件分区（A7 NOR XIP）剩余空间不足，固件内置的默认 MiOS（米系）界面已无法再进行大规模视觉与动效扩展。本版已将最新升级的 「小米澎湃 OS · 光域」全量版主题包（xiaomi_os.ntm） 置顶内置于 miosflasher v1.7.0 主题管理第 1 位（写入独立的 /data…，向后兼容旧主题")
+                Text("· 本版支持 mios-tft v1.7.1：🚨 重要说明（强烈推荐导入全量版 MiOS 主题包 xiaomi_os.ntm）：由于仪表原厂系统固件分区（A7 NOR XIP）剩余空间不足，固件内置的默认 MiOS（米系）界面已无法再进行大规模视觉与动效扩展。本版已将最新升级的 「小米澎湃 OS · 光域」全量版主题包（xiaomi_os.ntm） 置顶内置于 miosflasher v1.7.1 主题管理第 1 位（写入独立的 /data…，向后兼容旧主题")
             }
             .font(.system(size: 10))
             .foregroundColor(Palette.muted)
@@ -719,7 +719,7 @@ struct ThemeCard: View {
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(Palette.muted)
                 } else {
-                    Text("尚未读取容量（需 mios-tft v1.7.0+ 固件）")
+                    Text("尚未读取容量（需 mios-tft v1.7.1+ 固件）")
                         .font(.system(size: 10))
                         .foregroundColor(Palette.muted)
                 }
@@ -868,7 +868,7 @@ struct ThemeCard: View {
                 }
             }
 
-            Text("· v1.7.0 已内置小米澎湃 OS · 光域（置顶全量版）/ EVA 战术蜂窝 / BMW iDrive 8 / KTM 赛道 四套主题，上传新版主题不会自动覆盖旧槽位，请先切回内置或删除旧槽位")
+            Text("· v1.7.1 已内置小米澎湃 OS · 光域（置顶全量版）/ EVA 战术蜂窝 / BMW iDrive 8 / KTM 赛道 四套主题，上传新版主题不会自动覆盖旧槽位，请先切回内置或删除旧槽位")
                 .font(.system(size: 10))
                 .foregroundColor(Palette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)

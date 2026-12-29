@@ -199,7 +199,7 @@ cd Packages/MiOSFlasherCore && swift test
 | `bmw_id8.ntm` | 961,528 B / `ba476951…` | 未变 |
 | `ktm_track_big.ntm` | 495,280 B / `422d723a…` | 未变 |
 | `原厂回滚包` | 3,995,664 B / `5e1ad2ce…` | 未变 |
-| 协议层（BLE / Encryption2 / OTA / MTH1 / NTM1 校验） | — | **零改动**：`jadx` 反编译 1.7.0 与 1.7.1 逐文件比对，`com/mios/flasher` 除 `MainActivity`（哈希常量 / 版本文案）外全部字节级一致 |
+| 协议层（BLE / Encryption2 / OTA / MTH1 / NTM1 校验） | — | **有改动，已人工移植**：`jadx` 反编译 1.7.0 与 1.7.1 比对，仅 `ThemeUploadClient` / `WifiTftOtaClient` 变化——新增智能续航 v2 opcode：`RANGE_GET=0x40`（读 32 B 状态：标称容量 / 状态 / flags / 有效电耗 / 可用容量 / 满电·表显·目标·原厂续航 / 学习成熟度 / 环境温度 / 累计里程 / 实时电压 / 截止底线 / 低温权重 / seq）与 `RANGE_SET=0x41`（slot 字节=是否重置学习，offset=标称容量 10.0~250.0 Ah，单位 0.1 Ah，0 表示关闭恢复原厂），两 op 均按 Flash 类 op 走 20 s / 4 s 超时；`CatalogSnapshot` 附带智能续航状态；`WifiTftOtaClient` 仅常量重命名（`2500` → `RANGE_CAP_MAX_DAH`，无语义变化）。iOS 侧 `MthClient` 新增 `SmartRangeStatus`、`Op.rangeGet/rangeSet`、`querySmartRange()`、`configureSmartRange(capacityDah:resetLearning:)`，`isFlashOp` 纳入 0x40/0x41，主题卡片新增「智能续航 v2」面板，补 6 项单测 |
 | 上游新增 | — | 🚨 重要说明（强烈推荐导入全量版 MiOS 主题包 xiaomi_os.ntm）：由于仪表原厂系统固件分区（A7 NOR XIP）剩余空间不足，固件内置的默认 MiOS（米系）界面已无法再进行大规模视觉与动效扩展。本版已将最新升级的 「小米澎湃 OS · 光域」全量版主题包（xiaomi_os.ntm） 置顶内置于 miosflasher v1.7.1 主题管理第 1 位（写入独立的 /data… |
 
 > 升级提醒：新版 `.ntm` 不会自动覆盖正在启用中的旧主题槽位，上传前先切回内置或删除旧槽位。
